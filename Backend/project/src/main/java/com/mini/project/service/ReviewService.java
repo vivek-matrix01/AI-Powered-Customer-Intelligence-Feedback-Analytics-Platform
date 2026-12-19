@@ -1,6 +1,7 @@
 package com.mini.project.service;
 
 import com.mini.project.entity.Review;
+import com.mini.project.dto.ReviewRequest;
 import com.mini.project.entity.ReviewCategory;
 import com.mini.project.entity.ReviewKeyword;
 import com.mini.project.entity.User;
@@ -21,15 +22,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
 
-/**
- * ReviewService — Instant AI Response Pipeline
- *
- * UPGRADE:
- *  - Calls Groq-powered AI service directly (~300ms latency).
- *  - Enriches sentiment, severity, categories, and customer response in the SAME request.
- *  - Returns the real AI response immediately to the client (no more "Refresh shortly").
- *  - Graceful fallback if the AI microservice is temporarily sleeping or unreachable.
- */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -46,9 +38,8 @@ public class ReviewService {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public Review submitReview(Review review) {
+    public Review submitReview(ReviewRequest request) {
 
-        // 1. Authenticate calling user
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth == null || !auth.isAuthenticated()) {
             throw new RuntimeException("User not authenticated");
@@ -57,16 +48,17 @@ public class ReviewService {
         if (!(principal instanceof User user)) {
             throw new RuntimeException("Invalid user principal");
         }
+        Review review = new Review();
         review.setUser(user);
+        review.setProductId(request.productId());
+        review.setReviewText(request.reviewText().trim());
 
-        // 2. Call AI Microservice directly for instant response
         try {
             log.info("Sending review text to AI service at: {}", aiServiceUrl);
-            Map<String, String> request = Map.of("review", review.getReviewText());
-            String response = restTemplate.postForObject(aiServiceUrl, request, String.class);
+            Map<String, String> aiRequest = Map.of("review", review.getReviewText());
+            String response = restTemplate.postForObject(aiServiceUrl, aiRequest, String.class);
             JsonNode json   = objectMapper.readTree(response);
 
-            // Robust sentiment extraction & normalization
             String rawSentiment = json.path("sentiment").asText("neutral").trim().toLowerCase();
             String sentiment;
             if (rawSentiment.contains("pos")) {
@@ -78,7 +70,6 @@ public class ReviewService {
             }
             review.setSentiment(sentiment);
 
-            // Robust severity extraction & normalization
             String rawSeverity = json.path("severity").asText("low").trim().toLowerCase();
             String severity;
             if (rawSeverity.contains("high")) {
@@ -95,14 +86,12 @@ public class ReviewService {
 
             Review saved = reviewRepository.save(review);
 
-            // Save extracted categories
             if (json.has("categories")) {
                 for (JsonNode cat : json.get("categories")) {
                     categoryRepository.save(new ReviewCategory(null, saved, cat.asText()));
                 }
             }
 
-            // Save extracted keywords
             if (json.has("keywords")) {
                 for (JsonNode kw : json.get("keywords")) {
                     keywordRepository.save(new ReviewKeyword(null, saved, kw.asText()));
@@ -115,7 +104,6 @@ public class ReviewService {
         } catch (Exception e) {
             log.error("AI service call failed or timed out ({}): {}. Falling back to default response.", aiServiceUrl, e.getMessage());
 
-            // Graceful fallback: Still save the review so data is never lost!
             review.setSentiment("neutral");
             review.setSeverity("low");
             review.setSummary("AI service unavailable: review logged");

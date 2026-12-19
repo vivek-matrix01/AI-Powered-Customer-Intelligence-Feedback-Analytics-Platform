@@ -8,14 +8,26 @@ spring:
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/MiniProject}
     username: ${SPRING_DATASOURCE_USERNAME:postgres}
-    password: ${SPRING_DATASOURCE_PASSWORD:postgres}
+    password: ${SPRING_DATASOURCE_PASSWORD}
     driver-class-name: org.postgresql.Driver
 
   jpa:
     hibernate:
       ddl-auto: update
-    open-in-view: true
+    open-in-view: false
     show-sql: false
+
+  mail:
+    host: smtp.gmail.com
+    port: 587
+    username: ${GMAIL_USERNAME:}
+    password: ${GMAIL_APP_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
 
   task:
     execution:
@@ -27,7 +39,7 @@ spring:
 
 # ── JWT Security ─────────────────────────────────────────────
 jwt:
-  secret: ${JWT_SECRET:nexus-ai-default-dev-secret-change-in-production-32chars}
+  secret: ${JWT_SECRET}
   expiration-ms: 3600000
 
 # ── AI Microservice Endpoints ────────────────────────────────
@@ -38,7 +50,23 @@ ai:
 
 # ── CORS Allowed Origins (Optional extra origins) ─────────────
 cors:
-  allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+  allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
+
+app:
+  frontend-url: ${FRONTEND_URL:http://localhost:5173}
+
+management:
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  endpoints:
+    web:
+      exposure:
+        include: health,info
 
 # ── Swagger / OpenAPI Documentation ──────────────────────────
 springdoc:

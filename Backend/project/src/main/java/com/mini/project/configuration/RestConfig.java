@@ -15,10 +15,9 @@ public class RestConfig {
 
     @Bean
     public RestTemplate restTemplate() {
-        // Universal Spring HTTP factory: 10s connect & 15s read timeouts
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(10000);
-        factory.setReadTimeout(30000); // 30 seconds
+        factory.setReadTimeout(30000);
         return new RestTemplate(factory);
     }
 

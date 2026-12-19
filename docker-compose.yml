@@ -1,16 +1,3 @@
-version: '3.8'
-
-# ============================================================
-# Nexus AI — Docker Compose (Production Ready)
-# Phase 4 Upgrades:
-#   - All secrets via .env file (no hardcoded passwords)
-#   - PostgreSQL runs as a container (no host DB dependency)
-#   - Health checks on all services
-#   - Restart policies for resilience
-#   - Named volumes for data persistence
-#   - Depends_on with condition: service_healthy
-# ============================================================
-
 services:
 
   # ── PostgreSQL Database ──────────────────────────────────────
@@ -20,7 +7,7 @@ services:
     environment:
       POSTGRES_DB:       ${POSTGRES_DB:-MiniProject}
       POSTGRES_USER:     ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
@@ -37,8 +24,8 @@ services:
       context: ./AiCustomerAssitant
       dockerfile: Dockerfile
     restart: unless-stopped
-    ports:
-      - "8000:8000"
+    expose:
+      - "8000"
     environment:
       # Groq = primary (fastest free tier). Get key: https://console.groq.com
       GROQ_API_KEY:    ${GROQ_API_KEY:-}
@@ -68,17 +55,21 @@ services:
     environment:
       SPRING_DATASOURCE_URL:      jdbc:postgresql://postgres:5432/${POSTGRES_DB:-MiniProject}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
       AI_SERVICE_URL:             http://ai-service:8000/analyze
       AI_CHAT_URL:                http://ai-service:8000/chat
-      JWT_SECRET:                 ${JWT_SECRET:-nexus-dev-secret-change-me-in-production}
+      JWT_SECRET:                 ${JWT_SECRET:?JWT_SECRET must be set in .env}
+      GMAIL_USERNAME:             ${GMAIL_USERNAME:-}
+      GMAIL_APP_PASSWORD:         ${GMAIL_APP_PASSWORD:-}
+      FRONTEND_URL:               ${FRONTEND_URL:-http://localhost:5173}
+      CORS_ALLOWED_ORIGINS:       ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
     depends_on:
       postgres:
         condition: service_healthy
       ai-service:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health/readiness"]
       interval: 30s
       timeout: 10s
       retries: 3

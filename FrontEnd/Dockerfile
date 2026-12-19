@@ -18,8 +18,6 @@ RUN rm -rf /usr/share/nginx/html/*
 
 COPY --from=build /app/dist /usr/share/nginx/html
 
-# Phase 4: Nginx config that rewrites all routes to index.html
-# Critical for React Router — without this, refreshing /dashboard gives 404
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 
 EXPOSE 80

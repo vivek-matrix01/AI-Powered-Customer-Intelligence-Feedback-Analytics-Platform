@@ -1,7 +1,8 @@
 package com.mini.project.controller;
 
-import com.mini.project.entity.Review;
+import com.mini.project.dto.ReviewRequest;
 import com.mini.project.service.ReviewService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -14,9 +15,9 @@ public class ReviewController {
     private final ReviewService reviewService;
 
     @PostMapping
-    public ResponseEntity<?> submitReview(@RequestBody Review review) {
+    public ResponseEntity<?> submitReview(@Valid @RequestBody ReviewRequest request) {
         try {
-            return ResponseEntity.ok(reviewService.submitReview(review));
+            return ResponseEntity.ok(reviewService.submitReview(request));
         } catch (Exception e) {
             return ResponseEntity.status(500).body("Error: " + e.getMessage());
         }

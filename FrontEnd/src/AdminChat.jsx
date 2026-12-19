@@ -1,18 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-
-/**
- * AdminChat.jsx — AI Admin Assistant
- *
- * WHY IT WAS CHANGED:
- *  - Old: plain MUI Box/Paper messages, CircularProgress spinner, no typing effect,
- *         no message timestamps, no AI label badge, no product context badge.
- *  - New:
- *    • Matches main App chat aesthetics (glass bubbles, timestamps, copy button).
- *    • AI "thinking" typing-dots indicator.
- *    • Product context chip displayed visibly when set.
- *    • Message role labels ("You" / "Nexus AI").
- *    • Keyboard shortcut hint text below input.
- */
+import { getToken } from './lib/session';
 
 /* ─── icons ─── */
 const SendIcon = () => (
@@ -61,15 +48,17 @@ export default function AdminChat({ BACKEND_URL }) {
     setIsLoading(true);
 
     try {
+      const token = getToken();
       let productContext = null;
       if (productId.trim()) {
         try {
-          const res = await fetch(`${BACKEND_URL}/analytics/${productId.trim()}`);
+          const res = await fetch(`${BACKEND_URL}/analytics/${productId.trim()}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
           if (res.ok) productContext = await res.text();
         } catch { /* silent */ }
       }
 
-      const token = localStorage.getItem('token');
       const res = await fetch(`${BACKEND_URL}/admin/chat`, {
         method:  'POST',
         headers: {

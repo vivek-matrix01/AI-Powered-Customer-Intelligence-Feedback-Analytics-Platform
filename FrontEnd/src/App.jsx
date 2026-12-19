@@ -1,30 +1,14 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
-
-/**
- * App.jsx — Main shell + AI Review Chat
- *
- * WHY IT WAS CHANGED:
- *  - Old: plain MUI Tabs/Paper/CircularProgress, white background, no timestamps,
- *         no copy button, no sentiment badge on messages, no metadata preview.
- *  - New:
- *    • Dark glassmorphism shell with aurora gradient background.
- *    • Animated tab navigation with icon + label.
- *    • Chat messages with timestamp, sentiment/severity badge, copy button.
- *    • Typing indicator (3-dot bounce) instead of raw MUI Spinner.
- *    • Inline toast notification in custom CSS (no MUI Snackbar).
- *    • BACKEND_URL moved to a single constant (clean architecture).
- *    • Logout button in header.
- */
+import { lazy, Suspense, useState, useRef, useEffect, useCallback } from 'react';
 
 import { AuroraBackground } from './components/ui/aurora-background';
 import Auth      from './Auth';
-import Dashboard from './Dashboard';
-import AdminChat from './AdminChat';
+import Landing   from './Landing';
+import { clearSession, getSession, getToken, saveSession } from './lib/session';
 import './index.css';
 
-// Reads from VITE_BACKEND_URL env var (set in Vercel dashboard for production,
-// or in .env.local for local dev). Falls back to localhost for local testing.
-export const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:8080';
+const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:8080';
+const Dashboard = lazy(() => import('./Dashboard'));
+const AdminChat = lazy(() => import('./AdminChat'));
 
 /* ─── tiny icons ─── */
 const ChatIcon      = () => <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>;
@@ -90,7 +74,8 @@ const TypingIndicator = () => (
 
 /* ─── Main App ─── */
 export default function App() {
-  const [currentUser, setCurrentUser] = useState(null);
+  const [currentUser, setCurrentUser] = useState(() => getSession());
+  const [publicView, setPublicView]   = useState(() => new URLSearchParams(window.location.search).has('verify') ? 'auth' : 'home');
   const [activeTab, setActiveTab]     = useState(0);
   const [toast, setToast]             = useState(null);   // { msg, type }
   const [messages, setMessages]       = useState([
@@ -111,7 +96,7 @@ export default function App() {
     if (!currentUser) return;
     (async () => {
       try {
-        const token = localStorage.getItem('token');
+        const token = getToken();
         const res = await fetch(`${BACKEND_URL}/reviews/user`, { headers: { Authorization: `Bearer ${token}` } });
         if (!res.ok) return;
         const data = await res.json();
@@ -136,7 +121,7 @@ export default function App() {
   /* submit review */
   const handleSend = async () => {
     if (!reviewText.trim() || !productId.trim() || isLoading) return;
-    const token = localStorage.getItem('token');
+    const token = getToken();
     if (!token) { setCurrentUser(null); return; }
 
     const userMsg   = reviewText.trim();
@@ -179,15 +164,29 @@ export default function App() {
 
   /* logout */
   const handleLogout = () => {
-    localStorage.removeItem('token');
+    clearSession();
     setCurrentUser(null);
+    setPublicView('home');
     setMessages([{ role:'ai', content:'Welcome! Submit a product review and watch the AI analyse it in real-time.', time: fmt(Date.now()) }]);
   };
 
-  /* ─── Auth gate ─── */
-  if (!currentUser) return <Auth onLogin={setCurrentUser} />;
+  const handleDemo = async () => {
+    const response = await fetch(`${BACKEND_URL}/auth/demo`, { method: 'POST' });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'The demo workspace is temporarily unavailable.');
+    saveSession(data);
+    setCurrentUser(data);
+  };
 
-  const isAdmin = currentUser?.role === 'ADMIN';
+  if (!currentUser && publicView === 'home') {
+    return <Landing onGetStarted={() => setPublicView('auth')} onDemo={handleDemo} />;
+  }
+
+  if (!currentUser) {
+    return <Auth onLogin={setCurrentUser} onBack={() => setPublicView('home')} onDemo={handleDemo} />;
+  }
+
+  const isAdmin = currentUser?.role === 'ADMIN' || currentUser?.role === 'DEMO';
   const tabs = isAdmin
     ? [{ label:'AI Reviews', icon:<ChatIcon/> }, { label:'Analytics', icon:<DashboardIcon/> }, { label:'AI Assistant', icon:<BotIcon/> }]
     : [{ label:'My Reviews', icon:<ChatIcon/> }];
@@ -252,6 +251,7 @@ export default function App() {
               <span style={{ fontSize:'12px', color:'var(--text-secondary)' }}>
                 {currentUser?.name || currentUser?.email || 'User'}
               </span>
+              {currentUser?.demo && <span className="tag tag-neutral">Demo</span>}
               <button className="btn-ghost" onClick={handleLogout} style={{ padding:'6px 12px', fontSize:'12px' }}>
                 <LogoutIcon /> Logout
               </button>
@@ -316,12 +316,16 @@ export default function App() {
 
             {/* Analytics Tab */}
             {isAdmin && activeTab === 1 && (
-              <Dashboard BACKEND_URL={BACKEND_URL} />
+              <Suspense fallback={<div className="workspace-loading">Loading analytics…</div>}>
+                <Dashboard BACKEND_URL={BACKEND_URL} />
+              </Suspense>
             )}
 
             {/* Admin AI Assistant Tab */}
             {isAdmin && activeTab === 2 && (
-              <AdminChat BACKEND_URL={BACKEND_URL} />
+              <Suspense fallback={<div className="workspace-loading">Loading assistant…</div>}>
+                <AdminChat BACKEND_URL={BACKEND_URL} />
+              </Suspense>
             )}
 
           </div>

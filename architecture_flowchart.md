@@ -1,146 +1,76 @@
-# Mini-Project: Advanced Intelligence Engine Architecture & Flowchart
+# Nexus Voice architecture
 
-## 1. High-Level Architecture Overview
-The project is built on a modern microservices architecture consisting of three main components:
-1. **Frontend (React)**: Handles the UI, Chat interactions, and Analytics dashboard. Runs on `http://localhost:5173`.
-2. **Main Backend API (Spring Boot/Java)**: Handles Authentication, Database transactions (PostgreSQL/MySQL), and serves as an API Gateway for the frontend. Runs on `http://localhost:8080`.
-3. **AI LLM Microservice (FastAPI/Python)**: Uses Langchain and Ollama (`mistral` model) to perform NLP analysis on textual reviews. Runs on `http://localhost:8000`.
+Nexus Voice separates user-facing delivery, business rules, persistence, and model inference into independently deployable services.
 
----
-
-## 2. Endpoints Reference
-
-### **Backend API (Spring Boot - Port 8080)**
-* **POST /auth/login**
-  * **Controller:** `AuthController.java`
-  * **Payload:** `{ "email": "...", "password": "..." }`
-  * **Description:** Authenticates user and returns an Authorization Token.
-* **POST /user/register**
-  * **Controller:** `UserController.java`
-  * **Description:** Registers a new user.
-* **GET /user/{id}**
-  * **Controller:** `UserController.java`
-  * **Description:** Fetches user details by ID.
-* **POST /reviews**
-  * **Controller:** `ReviewController.java`
-  * **Payload:** `{ "productId": 123, "reviewText": "..." }`
-  * **Headers:** `Authorization: Bearer <token>`
-  * **Description:** Secures the entry point for review submission. Forwards the review text to the AI Microservice for NLP analysis, then saves all results to the database.
-* **GET /analytics/{productId}**
-  * **Controller:** `AnalyticsController.java`
-  * **Description:** Aggregates and returns analytical data (sentiment counts, severity counts, top categories, top keywords) for a given product ID.
-
-### **AI Microservice (FastAPI - Port 8000)**
-* **POST /analyze**
-  * **File:** `app.py`
-  * **Payload:** `{ "review": "text to analyze" }`
-  * **Description:** Invokes Langchain's Ollama model to analyze sentiment, categorize the complaint, calculate severity, extract keywords, and generate a 1-line summary. Returns formatted JSON.
-
----
-
-## 3. Workflows (Textual Flowcharts)
-
-### **Workflow A: User Authentication (Login)**
-```text
-[ React Frontend: Auth.jsx ]
-         |
-         | (1) User enters email/password & clicks 'Sign In'
-         v
-[ Spring Boot: AuthController ] --- POST http://localhost:8080/auth/login
-         |
-         | (2) Validates credentials against Database
-         | (3) Generates Token
-         v
-[ React Frontend: Auth.jsx ]
-         |
-         | (4) Saves token in localStorage
-         v
-[ State App.jsx ] ---> Updates Active User -> Re-renders App Dashboard/Chat
+```mermaid
+flowchart LR
+    U[Browser] -->|HTTPS| N[Nginx + React]
+    N -->|JSON + bearer token| B[Spring Boot API]
+    B -->|JPA| P[(PostgreSQL)]
+    B -->|internal HTTP| A[FastAPI inference service]
+    A --> L[Groq / Gemini / Ollama]
+    B -->|SMTP TLS| G[Gmail]
 ```
 
-### **Workflow B: Review Submission & AI Processing**
-```text
-[ React Frontend: App.jsx (Chat Tab)] 
-         |
-         | (1) User types review & Product ID -> clicks Send
-         | (2) POST http://localhost:8080/reviews (Includes Auth Token)
-         v
-[ Spring Boot: ReviewController / ReviewService ]
-         |
-         | (3) Verifies Auth Token & Extracts User
-         | (4) Constructs internal HTTP POST request
-         |
-         +-------------------------------------------------------------+
-         |                                                             |
-         | (5) POST http://localhost:8000/analyze                      |
-         v                                                             v
-[ FastAPI: app.py (/analyze) ]                                         |
-         |                                                             |
-         | (6) Injects review into PROMPT                              |
-         | (7) Calls Local LLM -> ChatOllama(model="mistral")          |
-         | (8) Parses LLM text response into standard JSON             |
-         |       (Sentiment, Categories, Severity, Keywords, Summary)  |
-         |                                                             |
-         | (9) Returns structured JSON                                 |
-         |                                                             |
-         +-----------------------------+-------------------------------+
-                                       |
-                                       v
-[ Spring Boot: ReviewService ] (Receives JSON)
-         |
-         | (10) Maps JSON to `Review` Java Entity
-         | (11) Saves `Review` to Database (review table)
-         | (12) Loops via parsed categories -> Saves mapped entities (review_category table)
-         | (13) Loops via parsed keywords -> Saves mapped entities (review_keyword table)
-         | (14) Returns completely saved Object back to Frontend
-         v
-[ React Frontend: App.jsx ]
-         |
-         | (15) Appends AI generated 'Summary' message in the Chat UI
-         | (16) Triggers "Thank you" Success Snackbar
+## Trust boundaries
+
+- The browser calls only the Spring Boot API. The inference service is not a public client dependency.
+- Spring Security validates signed sessions before protected routes execute.
+- `/analytics/**` and `/admin/**` require `ADMIN` or constrained `DEMO` access.
+- Registration accepts request DTOs rather than persistence entities. Passwords are BCrypt hashes and are excluded from JSON.
+- Verification tokens are random, stored only as SHA-256 hashes, expire after 24 hours, and can be used once.
+- Allowed browser origins are configured explicitly through `CORS_ALLOWED_ORIGINS`.
+
+## Authentication flows
+
+### Verified account
+
+```mermaid
+sequenceDiagram
+    participant UI as React
+    participant API as Spring Boot
+    participant DB as PostgreSQL
+    participant Mail as Gmail SMTP
+    UI->>API: POST /user/register
+    API->>DB: Save unverified user + BCrypt password
+    API->>DB: Save verification-token hash + expiry
+    API->>Mail: Send verification link
+    UI->>API: GET /auth/verify-email?token=...
+    API->>DB: Mark token used and email verified
+    UI->>API: POST /auth/login
+    API-->>UI: Signed access token + safe profile
 ```
 
-### **Workflow C: Viewing Analytics Dashboard**
-```text
-[ React Frontend: Dashboard.jsx ]
-         |
-         | (1) User enters Product ID & clicks 'Search'
-         | (2) GET http://localhost:8080/analytics/{productId}
-         v
-[ Spring Boot: AnalyticsController ]
-         |
-         | (3) Executes native SQL GroupBy Queries via JdbcTemplate:
-         |      - Count(*) Group by Sentiment
-         |      - Count(*) Group by Severity
-         |      - Count(*) Group by category_name (JOIN queries)
-         |      - Count(*) Group by keyword (JOIN Queries + Limit 10)
-         |
-         | (4) Returns Map<String, Object> containing nested Arrays
-         v
-[ React Frontend: Dashboard.jsx ]
-         |
-         | (5) State receives JSON data
-         | (6) Data parsed through `convert()` & `getInsight()` methods
-         | (7) Renders Recharts (PieCharts & BarCharts) on the DOM
+### Demo workspace
+
+`POST /auth/demo` returns a short-lived session for a dedicated `DEMO` principal. The visitor does not provide a name, email, password, or create a personal account. The role can explore protected product capabilities without inheriting production administrator identity.
+
+## Review processing
+
+```mermaid
+sequenceDiagram
+    participant UI as React
+    participant API as Spring Boot
+    participant AI as FastAPI
+    participant DB as PostgreSQL
+    UI->>API: POST /reviews
+    API->>AI: POST /analyze (internal network)
+    AI-->>API: sentiment, severity, themes, response
+    API->>DB: Persist review and normalized attributes
+    API-->>UI: Enriched review
 ```
 
----
+If inference is temporarily unavailable, the API persists the original feedback with a neutral fallback. A production evolution should move enrichment to a queue/outbox so inference latency and retries do not hold the HTTP request open.
 
-## 4. Database Interaction Flow 
-```text
-[ Review Submission ]
-   |
-   +---> INSERT INTO review (product_id, review_text, sentiment, severity, summary, user_id)
-   |
-   +---> INSERT INTO review_category (review_id, category_name)
-   |
-   +---> INSERT INTO review_keyword (review_id, keyword)
+## Configuration
 
-[ Dashboard Analytics ]
-   |
-   +---> SELECT count(*) FROM review WHERE product_id = X GROUP BY sentiment
-   |
-   +---> SELECT count(*) FROM review_category JOIN review ... GROUP BY category_name
-   |
-   +---> SELECT count(*) FROM review_keyword JOIN review ... GROUP BY keyword
-```
+Copy `.env.example` to `.env`. Gmail requires two-step verification and an App Password; the regular Google account password must never be used. When SMTP is intentionally absent in local development, the server logs the verification URL instead of sending mail.
+
+## Remaining production evolution
+
+- Replace `hibernate.ddl-auto=update` with versioned Flyway migrations.
+- Move access tokens to secure, HTTP-only, SameSite cookies with refresh-token rotation.
+- Add rate limiting and automated cleanup for demo sessions and verification attempts.
+- Queue model analysis with an outbox pattern for retries and back-pressure.
+- Add contract tests between Spring Boot and FastAPI plus end-to-end auth tests.
+- Add observability for model latency, fallback rate, token usage, and mail delivery.
