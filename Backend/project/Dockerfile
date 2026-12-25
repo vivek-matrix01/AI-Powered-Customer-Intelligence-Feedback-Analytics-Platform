@@ -6,11 +6,11 @@ WORKDIR /app
 
 # Cache dependencies layer
 COPY pom.xml .
-RUN mvn dependency:go-offline -B || true
+RUN mvn -B -ntp dependency:go-offline || true
 
 # Copy source code and build
 COPY src ./src
-RUN mvn clean package -DskipTests
+RUN mvn -B -ntp clean package -DskipTests
 
 # ============================================================
 # Stage 2: Minimal Production JRE Image
@@ -28,7 +28,8 @@ COPY --from=build /app/target/*.jar app.jar
 # Fallback to 8080 for local docker development
 ENV PORT=8080
 EXPOSE 8080 10000
+USER 10001
 
 # -XX:MaxRAMPercentage=75.0 prevents JVM from exceeding Render's 512MB free tier
 # -Dserver.port dynamically binds to whatever port Render or local Docker assigns
-ENTRYPOINT ["sh", "-c", "java -XX:MaxRAMPercentage=75.0 -Dserver.port=${PORT:-8080} -jar app.jar"]
+ENTRYPOINT ["sh", "-c", "exec java -XX:MaxRAMPercentage=75.0 -Dserver.port=${PORT:-8080} -jar app.jar"]

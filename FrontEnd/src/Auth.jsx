@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, KeyRound, MailCheck, Play, ShieldCheck, Sparkles } from 'lucide-react';
 import { saveSession } from './lib/session';
 
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:8080';
+const BACKEND_URL = (import.meta.env.VITE_BACKEND_URL?.trim() || 'http://localhost:8080').replace(/\/+$/, '');
 
 async function readResponse(response) {
   const payload = await response.json().catch(() => ({}));

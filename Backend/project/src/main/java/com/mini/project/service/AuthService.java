@@ -11,24 +11,22 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.security.SecureRandom;
-import java.util.Base64;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
 public class AuthService {
 
-    private static final String DEMO_EMAIL = "demo@nexus.local";
-
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtComponent jwtComponent;
+    private final DemoSeedService demoSeedService;
 
     public AuthResponse login(LoginRequest request) {
         User user = userRepository.findByEmailIgnoreCase(request.email().trim())
                 .orElseThrow(() -> new BadCredentialsException("Invalid email or password"));
 
-        if (!passwordEncoder.matches(request.password(), user.getPassword())) {
+        if ("DEMO".equals(user.getRole()) || !passwordEncoder.matches(request.password(), user.getPassword())) {
             throw new BadCredentialsException("Invalid email or password");
         }
         if (!user.isEmailVerified()) {
@@ -40,17 +38,14 @@ public class AuthService {
 
     @Transactional
     public AuthResponse createDemoSession() {
-        User demo = userRepository.findByEmailIgnoreCase(DEMO_EMAIL).orElseGet(() -> {
-            byte[] password = new byte[32];
-            new SecureRandom().nextBytes(password);
-            User user = new User();
-            user.setName("Demo workspace");
-            user.setEmail(DEMO_EMAIL);
-            user.setPassword(passwordEncoder.encode(Base64.getEncoder().encodeToString(password)));
-            user.setRole("DEMO");
-            user.setEmailVerified(true);
-            return userRepository.save(user);
-        });
+        User demo = new User();
+        demo.setName("Demo workspace");
+        demo.setEmail("demo-" + UUID.randomUUID() + "@nexus.local");
+        demo.setPassword(passwordEncoder.encode(UUID.randomUUID().toString()));
+        demo.setRole("DEMO");
+        demo.setEmailVerified(true);
+        userRepository.save(demo);
+        demoSeedService.seed(demo);
         return responseFor(demo, true);
     }
 

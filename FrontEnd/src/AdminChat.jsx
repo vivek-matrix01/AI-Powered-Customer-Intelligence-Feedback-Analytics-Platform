@@ -49,23 +49,13 @@ export default function AdminChat({ BACKEND_URL }) {
 
     try {
       const token = getToken();
-      let productContext = null;
-      if (productId.trim()) {
-        try {
-          const res = await fetch(`${BACKEND_URL}/analytics/${productId.trim()}`, {
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          if (res.ok) productContext = await res.text();
-        } catch { /* silent */ }
-      }
-
       const res = await fetch(`${BACKEND_URL}/admin/chat`, {
         method:  'POST',
         headers: {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
-        body:    JSON.stringify({ message: userMessage, product_context: productContext }),
+        body: JSON.stringify({ message: userMessage, ...(productId.trim() ? { productId: Number(productId) } : {}) }),
       });
 
       if (!res.ok) {
@@ -120,7 +110,8 @@ export default function AdminChat({ BACKEND_URL }) {
           <input
             id="admin-chat-product-id"
             className="input-field"
-            type="text"
+            type="number"
+            min="1"
             placeholder="Pin Product ID for context (optional)"
             value={productId}
             onChange={e => setProductId(e.target.value)}
@@ -144,6 +135,7 @@ export default function AdminChat({ BACKEND_URL }) {
             rows={2}
             placeholder="Ask about review trends, product performance, customer sentiment… (Enter to send)"
             value={inputText}
+            maxLength={2000}
             onChange={e => setInputText(e.target.value)}
             onKeyDown={e => { if (e.key==='Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); } }}
             style={{ flex:1 }}

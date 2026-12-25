@@ -17,6 +17,9 @@ spring:
     open-in-view: false
     show-sql: false
 
+  flyway:
+    enabled: false
+
   mail:
     host: smtp.gmail.com
     port: 587
@@ -26,10 +29,17 @@ spring:
       mail:
         smtp:
           auth: true
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
           starttls:
             enable: true
+            required: true
 
   task:
+    scheduling:
+      pool:
+        size: 2
     execution:
       pool:
         core-size: 4
@@ -45,8 +55,9 @@ jwt:
 # ── AI Microservice Endpoints ────────────────────────────────
 ai:
   service:
-    url: ${AI_SERVICE_URL:http://localhost:8000/analyze}
-    chat-url: ${AI_CHAT_URL:http://localhost:8000/chat}
+    url: ${AI_SERVICE_URL:http://${AI_SERVICE_ADDRESS:localhost:8000}/analyze}
+    chat-url: ${AI_CHAT_URL:http://${AI_SERVICE_ADDRESS:localhost:8000}/chat}
+    token: ${AI_SERVICE_TOKEN:}
 
 # ── CORS Allowed Origins (Optional extra origins) ─────────────
 cors:
@@ -54,6 +65,15 @@ cors:
 
 app:
   frontend-url: ${FRONTEND_URL:http://localhost:5173}
+  mail:
+    log-dev-verification-link: true
+  review:
+    poll-ms: ${REVIEW_POLL_MS:1000}
+  sla:
+    p1-minutes: ${SLA_P1_MINUTES:60}
+    p2-minutes: ${SLA_P2_MINUTES:240}
+    p3-minutes: ${SLA_P3_MINUTES:1440}
+    poll-ms: ${SLA_POLL_MS:30000}
 
 management:
   endpoint:

@@ -4,11 +4,13 @@ import { AuroraBackground } from './components/ui/aurora-background';
 import Auth      from './Auth';
 import Landing   from './Landing';
 import { clearSession, getSession, getToken, saveSession } from './lib/session';
+import { TicketCheck } from 'lucide-react';
 import './index.css';
 
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:8080';
+const BACKEND_URL = (import.meta.env.VITE_BACKEND_URL?.trim() || 'http://localhost:8080').replace(/\/+$/, '');
 const Dashboard = lazy(() => import('./Dashboard'));
 const AdminChat = lazy(() => import('./AdminChat'));
+const Tickets = lazy(() => import('./Tickets'));
 
 /* ─── tiny icons ─── */
 const ChatIcon      = () => <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>;
@@ -22,7 +24,7 @@ const LogoutIcon    = () => <svg width="14" height="14" viewBox="0 0 24 24" fill
 const fmt = (d) => new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 const SentimentBadge = ({ sentiment, severity }) => {
-  if (!sentiment) return null;
+  if (!['positive','negative','neutral'].includes(sentiment?.toLowerCase())) return null;
   const s = sentiment.toLowerCase();
   const cls = s === 'positive' ? 'tag-positive' : s === 'negative' ? 'tag-negative' : 'tag-neutral';
   const sevCls = severity === 'high' ? 'tag-high' : severity === 'medium' ? 'tag-medium' : 'tag-low';
@@ -31,7 +33,7 @@ const SentimentBadge = ({ sentiment, severity }) => {
       <span className={`tag ${cls}`}>
         {s === 'positive' ? '↑' : s === 'negative' ? '↓' : '→'} {sentiment}
       </span>
-      {severity && <span className={`tag ${sevCls}`}>⚡ {severity}</span>}
+      {['high','medium','low'].includes(severity) && <span className={`tag ${sevCls}`}>⚡ {severity}</span>}
     </div>
   );
 };
@@ -82,7 +84,8 @@ export default function App() {
     { role:'ai', content:'Welcome! Submit a product review and watch the AI analyse it in real-time.', time: fmt(Date.now()) }
   ]);
   const [reviewText, setReviewText]   = useState('');
-  const [productId, setProductId]     = useState('');
+  const [productId, setProductId]     = useState(() => getSession()?.demo ? '101' : '');
+  const [hasPending, setHasPending]   = useState(false);
   const [isLoading, setIsLoading]     = useState(false);
   const messagesEndRef                = useRef(null);
 
@@ -91,26 +94,43 @@ export default function App() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, activeTab]);
 
-  /* fetch review history on login */
+  const loadHistory = useCallback(async () => {
+    const token = getToken();
+    if (!token) return;
+    try {
+      const res = await fetch(`${BACKEND_URL}/reviews/user`, { headers: { Authorization: `Bearer ${token}` } });
+      if (getToken() !== token) return;
+      if (res.status === 401 || res.status === 403) {
+        clearSession();
+        setCurrentUser(null);
+        setPublicView('home');
+        return;
+      }
+      if (!res.ok) return;
+      const data = await res.json();
+      if (getToken() !== token) return;
+      const history = [{ role:'ai', content:'Submit a review to extract complaint features and route actionable issues to support.', time: fmt(Date.now()) }];
+      let pending = false;
+      data.forEach(r => {
+        history.push({ role:'user', content:`[Product ${r.productId}] ${r.reviewText}`, time: fmt(Date.now()) });
+        const waiting = ['PENDING','PROCESSING'].includes(r.processingStatus);
+        pending ||= waiting;
+        history.push({ role:'ai', content: waiting ? 'Analysis queued. Your feedback has been saved and will appear here when processing finishes.' : (r.aiResponse || r.summary || 'Review recorded.'), sentiment: r.sentiment, severity: r.severity, time: fmt(Date.now()) });
+      });
+      setHasPending(pending);
+      setMessages(history);
+    } catch { /* The next refresh will retry. */ }
+  }, []);
+
   useEffect(() => {
-    if (!currentUser) return;
-    (async () => {
-      try {
-        const token = getToken();
-        const res = await fetch(`${BACKEND_URL}/reviews/user`, { headers: { Authorization: `Bearer ${token}` } });
-        if (!res.ok) return;
-        const data = await res.json();
-        const history = [{ role:'ai', content:'Welcome back! Your past reviews are loaded below.', time: fmt(Date.now()) }];
-        data.forEach(r => {
-          history.push({ role:'user', content:`[Product ${r.productId}] ${r.reviewText}`, time: fmt(Date.now()) });
-          if (r.aiResponse || r.summary) {
-            history.push({ role:'ai', content: r.aiResponse || r.summary, sentiment: r.sentiment, severity: r.severity, time: fmt(Date.now()) });
-          }
-        });
-        setMessages(history);
-      } catch { /* silent */ }
-    })();
-  }, [currentUser]);
+    if (currentUser) loadHistory();
+  }, [currentUser, loadHistory]);
+
+  useEffect(() => {
+    if (!currentUser || !hasPending) return;
+    const timer = setInterval(loadHistory, 2000);
+    return () => clearInterval(timer);
+  }, [currentUser, hasPending, loadHistory]);
 
   /* show toast helper */
   const showToast = useCallback((msg, type = 'success') => {
@@ -121,6 +141,10 @@ export default function App() {
   /* submit review */
   const handleSend = async () => {
     if (!reviewText.trim() || !productId.trim() || isLoading) return;
+    if (!Number.isSafeInteger(Number(productId)) || Number(productId) <= 0) {
+      showToast('Enter a positive product ID', 'error');
+      return;
+    }
     const token = getToken();
     if (!token) { setCurrentUser(null); return; }
 
@@ -141,22 +165,17 @@ export default function App() {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body:    JSON.stringify({ productId: Number(pid), reviewText: userMsg }),
       });
-      if (!res.ok) throw new Error();
-      const data = await res.json();
-
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || data.message || 'Review submission failed');
+      setHasPending(['PENDING','PROCESSING'].includes(data.processingStatus));
+      await loadHistory();
+      showToast('Review received — analysis queued', 'success');
+    } catch (error) {
+      setReviewText(userMsg);
       setMessages(prev => [...prev, {
-        role:      'ai',
-        content:   data.aiResponse || data.summary || 'Analysis complete.',
-        sentiment: data.sentiment,
-        severity:  data.severity,
-        time:      fmt(Date.now()),
+        role: 'ai', content: error.message || 'Failed to submit review. Try again.', time: fmt(Date.now()),
       }]);
-      showToast('✓ Review submitted & analysed!', 'success');
-    } catch {
-      setMessages(prev => [...prev, {
-        role: 'ai', content: '⚠ Failed to submit review. Check your connection.', time: fmt(Date.now()),
-      }]);
-      showToast('Failed to submit review', 'error');
+      showToast(error.message || 'Failed to submit review', 'error');
     } finally {
       setIsLoading(false);
     }
@@ -167,6 +186,9 @@ export default function App() {
     clearSession();
     setCurrentUser(null);
     setPublicView('home');
+    setActiveTab(0);
+    setHasPending(false);
+    setProductId('');
     setMessages([{ role:'ai', content:'Welcome! Submit a product review and watch the AI analyse it in real-time.', time: fmt(Date.now()) }]);
   };
 
@@ -176,6 +198,8 @@ export default function App() {
     if (!response.ok) throw new Error(data.error || 'The demo workspace is temporarily unavailable.');
     saveSession(data);
     setCurrentUser(data);
+    setActiveTab(0);
+    setProductId('101');
   };
 
   if (!currentUser && publicView === 'home') {
@@ -188,8 +212,8 @@ export default function App() {
 
   const isAdmin = currentUser?.role === 'ADMIN' || currentUser?.role === 'DEMO';
   const tabs = isAdmin
-    ? [{ label:'AI Reviews', icon:<ChatIcon/> }, { label:'Analytics', icon:<DashboardIcon/> }, { label:'AI Assistant', icon:<BotIcon/> }]
-    : [{ label:'My Reviews', icon:<ChatIcon/> }];
+    ? [{ label:'AI Reviews', icon:<ChatIcon/> }, { label:'Tickets', icon:<TicketCheck size={15}/> }, { label:'Analytics', icon:<DashboardIcon/> }, { label:'AI Assistant', icon:<BotIcon/> }]
+    : [{ label:'My Reviews', icon:<ChatIcon/> }, { label:'My Tickets', icon:<TicketCheck size={15}/> }];
 
   return (
     <AuroraBackground>
@@ -203,14 +227,14 @@ export default function App() {
 
         {/* Main glass panel */}
         <div className="glass-card" style={{
-          width: '100%', maxWidth: '900px',
+          width: '100%', maxWidth: '1120px',
           height: 'calc(100vh - 48px)', maxHeight: '780px',
           display: 'flex', flexDirection: 'column',
           overflow: 'hidden',
         }}>
 
           {/* ── Header ── */}
-          <div style={{
+          <div className="workspace-header" style={{
             display: 'flex', alignItems: 'center', justifyContent: 'space-between',
             padding: '16px 20px 0',
             borderBottom: '1px solid var(--border-subtle)',
@@ -228,12 +252,12 @@ export default function App() {
                 </svg>
               </div>
               <span style={{ fontFamily:'var(--font-heading)', fontSize:'16px', fontWeight:700, color:'var(--text-primary)' }}>
-                Nexus<span className="gradient-text"> AI</span>
+                Nexus<span className="gradient-text"> Voice</span>
               </span>
             </div>
 
             {/* Tabs */}
-            <div style={{ display:'flex', gap:'2px' }}>
+            <div className="workspace-tabs">
               {tabs.map((t, i) => (
                 <button
                   key={t.label}
@@ -295,6 +319,7 @@ export default function App() {
                       rows={2}
                       placeholder="Write your review or complaint… (Enter to send, Shift+Enter for newline)"
                       value={reviewText}
+                      maxLength={5000}
                       onChange={e => setReviewText(e.target.value)}
                       onKeyDown={e => { if (e.key==='Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); } }}
                       style={{ flex:1 }}
@@ -314,15 +339,21 @@ export default function App() {
               </div>
             )}
 
+            {activeTab === 1 && (
+              <Suspense fallback={<div className="workspace-loading">Loading tickets…</div>}>
+                <Tickets BACKEND_URL={BACKEND_URL} canManage={isAdmin} demo={currentUser.demo} />
+              </Suspense>
+            )}
+
             {/* Analytics Tab */}
-            {isAdmin && activeTab === 1 && (
+            {isAdmin && activeTab === 2 && (
               <Suspense fallback={<div className="workspace-loading">Loading analytics…</div>}>
-                <Dashboard BACKEND_URL={BACKEND_URL} />
+                <Dashboard BACKEND_URL={BACKEND_URL} demo={currentUser.demo} />
               </Suspense>
             )}
 
             {/* Admin AI Assistant Tab */}
-            {isAdmin && activeTab === 2 && (
+            {isAdmin && activeTab === 3 && (
               <Suspense fallback={<div className="workspace-loading">Loading assistant…</div>}>
                 <AdminChat BACKEND_URL={BACKEND_URL} />
               </Suspense>

@@ -44,7 +44,8 @@ public class JwtFilter extends OncePerRequestFilter {
                     String email = jwtUtil.extractEmail(token);
                     User user = userRepository.findByEmailIgnoreCase(email).orElse(null);
 
-                    if (user != null) {
+                    if (user != null && user.isEmailVerified()
+                            && !"demo@nexus.local".equalsIgnoreCase(user.getEmail())) {
                         String role = (user.getRole() != null && !user.getRole().isBlank()) ? user.getRole() : "USER";
                         UsernamePasswordAuthenticationToken auth =
                                 new UsernamePasswordAuthenticationToken(

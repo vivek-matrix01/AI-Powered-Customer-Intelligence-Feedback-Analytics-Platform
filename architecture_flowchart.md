@@ -1,76 +1,78 @@
 # Nexus Voice architecture
 
-Nexus Voice separates user-facing delivery, business rules, persistence, and model inference into independently deployable services.
+Nexus Voice converts feedback into verified complaint features and product analytics. A deterministic Java policy creates support tickets when action is justified.
 
 ```mermaid
 flowchart LR
-    U[Browser] -->|HTTPS| N[Nginx + React]
-    N -->|JSON + bearer token| B[Spring Boot API]
-    B -->|JPA| P[(PostgreSQL)]
-    B -->|internal HTTP| A[FastAPI inference service]
+    U[Browser] --> N[Nginx + React]
+    N -->|JSON + JWT| B[Spring Boot]
+    B --> D[(PostgreSQL)]
+    D --> W[Review worker]
+    W --> G[Instruction screening + PII redaction]
+    G --> A[FastAPI classifier]
     A --> L[Groq / Gemini / Ollama]
-    B -->|SMTP TLS| G[Gmail]
+    A --> V[Schema + evidence validation]
+    V --> R[Java business rules]
+    R --> D
+    R --> T[Support tickets + audit events]
+    T --> M[Gmail notifications]
 ```
 
-## Trust boundaries
+## Review submission and triage
 
-- The browser calls only the Spring Boot API. The inference service is not a public client dependency.
-- Spring Security validates signed sessions before protected routes execute.
-- `/analytics/**` and `/admin/**` require `ADMIN` or constrained `DEMO` access.
-- Registration accepts request DTOs rather than persistence entities. Passwords are BCrypt hashes and are excluded from JSON.
-- Verification tokens are random, stored only as SHA-256 hashes, expire after 24 hours, and can be used once.
-- Allowed browser origins are configured explicitly through `CORS_ALLOWED_ORIGINS`.
+`POST /reviews` persists a pending review and returns HTTP 202. A scheduled worker claims pending rows using a database lock and a recoverable lease. The model call runs outside the database transaction. The worker validates fixed feature names, exact states and evidence copied from redacted customer text. Completion persists the analysis and any ticket together.
 
-## Authentication flows
+The classifier supplies sentiment and seven features. Each feature is present, absent or unknown. It has no tools or authority to perform transactions.
 
-### Verified account
+| Condition | Deterministic action |
+| --- | --- |
+| Safety signal | P1, urgent human review |
+| Product damage and refund request | P1 |
+| Damage, refund, delivery or support issue | P2 |
+| Packaging or pricing issue | P3 |
+| Suspicious instruction or ambiguous critical feature | Manual review (P2, or P1 for a safety signal) |
+| No actionable feature | Analytics only |
+
+Failed model calls retry up to three times. Persistent failures create a human-review ticket and are excluded from sentiment counts. The browser polls review history while processing is pending.
+
+A ticket follows OPEN → ASSIGNED → IN_PROGRESS → RESOLVED → CLOSED. Each transition creates a ticket event. First response targets default to 60, 240 and 1440 minutes by priority. A scheduled job records an escalation if an OPEN ticket misses its deadline. Real verified customers receive a simple Gmail notification following committed ticket creation and status changes; demo users receive none. Escalation is visible in the support dashboard and audit history. The application does not execute refunds or replacements.
+
+## Access boundaries
+
+- Spring Security authenticates JWTs and enforces role permissions. Tickets and reviews are additionally scoped by owner; administrators can manage real tickets, and demo visitors can manage only their own.
+- Each demo session creates a random technical principal and seed data for product 101. Demo analytics and assistant context are scoped to that principal. Old shared demo tokens are rejected.
+- Login, registration, demo creation, reviews and assistant calls have single-instance token buckets. Demo AI consumption is also limited per source address.
+- The browser's assistant request contains a question and product ID. Spring Boot fetches authorized PostgreSQL aggregates before forwarding; arbitrary client-provided analytics are not trusted.
+- Common email, phone and payment-like numbers are redacted before LLM requests. Suspicious instruction patterns are routed for human review. Strict model-output validation, evidence checks and backend policy enforce decision boundaries. Pattern screening and evidence matching alone cannot guarantee protection against adversarial inputs or inaccurate classifications.
+- Passwords use BCrypt; verification links have random tokens, hashed storage, expiry and one-time consumption.
+- The Python service stays on the Compose network locally and is a private Render service in production. Production requests from Java also carry a shared server-only token. Browser-to-Java traffic uses HTTPS.
+
+## API flow
 
 ```mermaid
 sequenceDiagram
     participant UI as React
     participant API as Spring Boot
     participant DB as PostgreSQL
-    participant Mail as Gmail SMTP
-    UI->>API: POST /user/register
-    API->>DB: Save unverified user + BCrypt password
-    API->>DB: Save verification-token hash + expiry
-    API->>Mail: Send verification link
-    UI->>API: GET /auth/verify-email?token=...
-    API->>DB: Mark token used and email verified
-    UI->>API: POST /auth/login
-    API-->>UI: Signed access token + safe profile
-```
-
-### Demo workspace
-
-`POST /auth/demo` returns a short-lived session for a dedicated `DEMO` principal. The visitor does not provide a name, email, password, or create a personal account. The role can explore protected product capabilities without inheriting production administrator identity.
-
-## Review processing
-
-```mermaid
-sequenceDiagram
-    participant UI as React
-    participant API as Spring Boot
     participant AI as FastAPI
-    participant DB as PostgreSQL
     UI->>API: POST /reviews
-    API->>AI: POST /analyze (internal network)
-    AI-->>API: sentiment, severity, themes, response
-    API->>DB: Persist review and normalized attributes
-    API-->>UI: Enriched review
+    API->>DB: Store PENDING
+    API-->>UI: 202 Accepted
+    API->>DB: Claim job with processing lease
+    API->>AI: Redacted complaint
+    AI-->>API: Structured features and evidence
+    API->>DB: Atomic result + optional ticket + audit event
+    UI->>API: GET /reviews/user
+    API-->>UI: Completed result and ticket reference
+    UI->>API: GET /tickets
+    UI->>API: POST /tickets/{id}/transition
+    API->>DB: Validate transition and update audit trail
 ```
 
-If inference is temporarily unavailable, the API persists the original feedback with a neutral fallback. A production evolution should move enrichment to a queue/outbox so inference latency and retries do not hold the HTTP request open.
+## Production evolution
 
-## Configuration
-
-Copy `.env.example` to `.env`. Gmail requires two-step verification and an App Password; the regular Google account password must never be used. When SMTP is intentionally absent in local development, the server logs the verification URL instead of sending mail.
-
-## Remaining production evolution
-
-- Replace `hibernate.ddl-auto=update` with versioned Flyway migrations.
-- Move access tokens to secure, HTTP-only, SameSite cookies with refresh-token rotation.
-- Add rate limiting and automated cleanup for demo sessions and verification attempts.
-- Queue model analysis with an outbox pattern for retries and back-pressure.
-- Add contract tests between Spring Boot and FastAPI plus end-to-end auth tests.
-- Add observability for model latency, fallback rate, token usage, and mail delivery.
+- Production uses Flyway with schema validation. Add an explicit legacy-database migration before reusing a Hibernate-managed database, and add data-retention cleanup for expired demo principals.
+- Distribute rate limits via Redis before horizontally scaling the Java service; add durable notification retries and a separate worker pool as volume grows.
+- Use HTTP-only authentication cookies with CSRF protection, refresh rotation and revocation.
+- Expand adversarial evaluation, source evidence checks, dependency scanning and end-to-end security coverage; monitor queue delay, model failures, SLA breaches and notification delivery.
+- Add organization and product ownership for multi-tenant deployment.

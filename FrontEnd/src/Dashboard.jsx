@@ -76,8 +76,8 @@ const ChartPanel = ({ title, insight, children }) => (
 );
 
 /* ─── Main Component ─── */
-export default function Dashboard({ BACKEND_URL }) {
-  const [productId, setProductId] = useState('');
+export default function Dashboard({ BACKEND_URL, demo }) {
+  const [productId, setProductId] = useState(demo ? '101' : '');
   const [data, setData]           = useState(null);
   const [loading, setLoading]     = useState(false);
   const [searched, setSearched]   = useState(false);
@@ -137,7 +137,12 @@ export default function Dashboard({ BACKEND_URL }) {
       ...categories.map(i=> ['Category',  i.name, i.value]),
       ...keywords.map(i  => ['Keyword',   i.name, i.value]),
     ];
-    const csv  = rows.map(r => r.join(',')).join('\n');
+    const cell = (value) => {
+      let text = String(value ?? '');
+      if (typeof value === 'string' && /^[\\s]*[=+@-]/.test(text)) text = "'" + text;
+      return '"' + text.replaceAll('"', '""') + '"';
+    };
+    const csv = rows.map(row => row.map(cell).join(',')).join('\n');
     const blob = new Blob([csv], { type:'text/csv' });
     const url  = URL.createObjectURL(blob);
     const a    = document.createElement('a'); a.href = url;

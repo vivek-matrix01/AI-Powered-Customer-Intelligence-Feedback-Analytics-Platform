@@ -1,5 +1,63 @@
 @import "tailwindcss";
 
+/* Complaint operations workspace */
+.ticket-workspace { padding: 24px; overflow: auto; flex: 1; color: var(--text-primary); }
+.ticket-heading { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; margin-bottom: 20px; }
+.ticket-eyebrow { color: var(--accent-cyan); font-size: 10px; text-transform: uppercase; letter-spacing: .12em; font-weight: 700; }
+.ticket-heading h2 { margin: 5px 0; font-size: 25px; font-family: var(--font-heading); font-weight: 700; }
+.ticket-heading p, .ticket-empty, .ticket-blank p { font-size: 13px; color: var(--text-secondary); }
+.ticket-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; margin-bottom: 17px; }
+.ticket-metrics > div { border: 1px solid var(--border-subtle); background: rgba(255,255,255,.035); border-radius: 12px; padding: 14px; }
+.ticket-metrics span { display: block; font-size: 11px; color: var(--text-secondary); margin-bottom: 6px; }
+.ticket-metrics strong { font: 700 25px var(--font-heading); }
+.ticket-danger { color: #fb7185 !important; }
+.ticket-layout { display: grid; grid-template-columns: minmax(170px, .75fr) minmax(0, 1.7fr); gap: 15px; align-items: start; }
+.ticket-list, .ticket-detail { border: 1px solid var(--border-subtle); background: rgba(10,10,20,.38); border-radius: 13px; padding: 12px; }
+.ticket-filter { display: flex; flex-direction: column; gap: 6px; font-size: 11px; color: var(--text-secondary); margin-bottom: 11px; }
+.ticket-list-item { width: 100%; color: var(--text-primary); text-align: left; display: flex; flex-direction: column; gap: 6px; padding: 11px; margin-bottom: 6px; background: rgba(255,255,255,.03); border: 1px solid transparent; border-radius: 9px; cursor: pointer; }
+.ticket-list-item.selected { border-color: #818cf8; background: rgba(99,102,241,.15); }
+.ticket-list-top { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.ticket-list-item > span:nth-child(2) { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ticket-list-item small { font-size: 11px; color: var(--text-secondary); text-transform: capitalize; }
+.ticket-priority { padding: 3px 7px; border-radius: 5px; font-weight: 700; font-size: 10px; color: #c4b5fd; background: rgba(139,92,246,.17); white-space: nowrap; }
+.ticket-priority.p1 { color: #fecdd3; background: rgba(244,63,94,.2); }
+.ticket-priority.p2 { color: #fbbf24; background: rgba(245,158,11,.15); }
+.ticket-priority.p3 { color: #86efac; background: rgba(16,185,129,.12); }
+.ticket-detail { padding: 17px; min-width: 0; }
+.ticket-detail-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.ticket-detail-heading h3 { font: 700 23px var(--font-heading); margin: 6px 0; }
+.ticket-status { color: #a5b4fc; font-size: 12px; text-transform: capitalize; }
+.ticket-deadline { color: var(--text-secondary); font-size: 11px; display: flex; align-items: center; gap: 5px; text-align: right; }
+.ticket-section { border-top: 1px solid var(--border-subtle); padding-top: 12px; margin-top: 15px; }
+.ticket-section h4 { color: var(--text-secondary); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; margin: 0 0 7px; font-weight: 700; }
+.ticket-section p { font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; }
+.ticket-meta { display: flex; flex-wrap: wrap; gap: 8px 15px; font-size: 11px; color: var(--text-secondary); margin-top: 7px; }
+.ticket-rule { background: rgba(99,102,241,.07); border-radius: 8px; padding: 12px; border: 1px solid rgba(99,102,241,.17); }
+.ticket-action { display: grid; gap: 8px; }
+.ticket-action button { justify-self: end; }
+.ticket-features { display: grid; gap: 7px; }
+.ticket-features > div { display: flex; flex-wrap: wrap; gap: 5px 10px; font-size: 12px; }
+.ticket-features strong { color: #a5b4fc; text-transform: capitalize; }
+.ticket-features span { color: var(--text-secondary); overflow-wrap: anywhere; }
+.ticket-history { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.ticket-history li { display: flex; gap: 10px; }
+.ticket-history li > span { width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: #818cf8; flex-shrink: 0; }
+.ticket-history strong { text-transform: capitalize; display: block; font-size: 12px; }
+.ticket-history small { display: block; color: var(--text-secondary); font-size: 11px; margin: 3px 0; }
+.ticket-blank { display: grid; place-items: center; text-align: center; gap: 8px; min-height: 240px; color: var(--text-secondary); }
+.ticket-blank h3 { color: var(--text-primary); }
+.ticket-error { display: flex; gap: 8px; align-items: center; color: #fda4af; font-size: 13px; padding: 10px; border: 1px solid rgba(244,63,94,.3); border-radius: 8px; margin-bottom: 14px; }
+.workspace-header { flex-wrap: wrap; gap: 9px; }
+.workspace-tabs { display: flex; flex-wrap: wrap; gap: 3px; }
+@media (max-width: 700px) {
+  .ticket-workspace { padding: 12px; }
+  .ticket-heading { flex-wrap: wrap; }
+  .ticket-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ticket-layout { grid-template-columns: 1fr; }
+  .ticket-list { max-height: 250px; overflow: auto; }
+}
+
+
 /* ============================================================
    NEXUS AI — Global Design System (Dark Glassmorphism Theme)
    ============================================================ */

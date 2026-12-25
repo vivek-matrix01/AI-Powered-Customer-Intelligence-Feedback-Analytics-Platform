@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.util.List;
+import java.time.Instant;
 
 @Entity
 @Getter
@@ -35,6 +36,17 @@ public class Review {
 
     @Column(columnDefinition = "TEXT")
     private String aiResponse;
+
+    @Enumerated(EnumType.STRING)
+    private ReviewProcessingStatus processingStatus;
+    private Integer processingAttempts;
+    private Instant nextAttemptAt;
+    @Column(columnDefinition = "TEXT")
+    private String analysisFeatures;
+
+    @OneToOne(mappedBy = "review", fetch = FetchType.LAZY)
+    @JsonIgnore
+    private SupportTicket ticket;
 
     @OneToMany(mappedBy = "review", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
     @JsonIgnore

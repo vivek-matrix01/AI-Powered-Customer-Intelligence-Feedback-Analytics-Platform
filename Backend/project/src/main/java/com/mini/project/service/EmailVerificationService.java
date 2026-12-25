@@ -7,10 +7,13 @@ import com.mini.project.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.mail.MailException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -36,8 +39,14 @@ public class EmailVerificationService {
     @Value("${spring.mail.username:}")
     private String mailFrom;
 
+    @Value("${app.mail.log-dev-verification-link:false}")
+    private boolean logDevVerificationLink;
+
     @Transactional
     public void issueVerification(User user) {
+        if (mailFrom.isBlank() && !logDevVerificationLink) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Email verification is temporarily unavailable");
+        }
         tokenRepository.deleteByUser(user);
 
         byte[] bytes = new byte[32];
@@ -53,7 +62,7 @@ public class EmailVerificationService {
         );
         tokenRepository.save(token);
 
-        String verificationUrl = frontendUrl + "/?verify=" + rawToken;
+        String verificationUrl = frontendUrl.trim().replaceFirst("/+$", "") + "/?verify=" + rawToken;
         if (mailFrom == null || mailFrom.isBlank()) {
             log.warn("Email delivery is not configured. Development verification link: {}", verificationUrl);
             return;
@@ -65,7 +74,12 @@ public class EmailVerificationService {
         message.setSubject("Verify your Nexus account");
         message.setText("Hi " + user.getName() + ",\n\nVerify your email within 24 hours:\n" + verificationUrl
                 + "\n\nIf you did not create this account, you can ignore this email.");
-        mailSender.send(message);
+        try {
+            mailSender.send(message);
+        } catch (MailException error) {
+            log.warn("Verification email delivery failed ({})", error.getClass().getSimpleName());
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Email verification is temporarily unavailable");
+        }
     }
 
     @Transactional

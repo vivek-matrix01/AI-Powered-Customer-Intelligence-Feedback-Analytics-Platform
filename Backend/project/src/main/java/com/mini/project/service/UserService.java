@@ -19,6 +19,9 @@ public class UserService {
     @Transactional
     public void register(RegistrationRequest request) {
         String email = request.email().trim().toLowerCase();
+        if (email.endsWith("@nexus.local")) {
+            throw new IllegalArgumentException("This email domain is reserved");
+        }
         if (userRepository.findByEmailIgnoreCase(email).isPresent()) {
             throw new IllegalArgumentException("An account with this email already exists");
         }

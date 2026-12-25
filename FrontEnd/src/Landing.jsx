@@ -13,7 +13,7 @@ const capabilities = [
   {
     icon: Gauge,
     title: 'Prioritize what matters',
-    copy: 'Separate high-risk complaints from routine feedback so teams know where to act first.',
+    copy: 'Verified complaint features trigger prioritized support tickets and response deadlines.',
   },
   {
     icon: BarChart3,
@@ -64,7 +64,7 @@ export default function Landing({ onGetStarted, onDemo }) {
           <div className="eyebrow"><span /> Customer intelligence, made actionable</div>
           <h1>Hear the signal<br />inside every <em>customer voice.</em></h1>
           <p className="hero-lede">
-            Nexus Voice transforms scattered product feedback into clear priorities—so support teams respond faster and product teams build with confidence.
+            Nexus Voice transforms scattered product feedback into clear priorities, support tickets and product insights so teams respond faster.
           </p>
           <div className="hero-actions">
             <button className="landing-primary" onClick={onGetStarted}>Start analyzing <ArrowRight size={17} /></button>
@@ -139,7 +139,7 @@ export default function Landing({ onGetStarted, onDemo }) {
       <section className="trust-strip" aria-label="Platform qualities">
         <span>Built for modern product teams</span>
         <div><LockKeyhole size={16} /> Role-based access</div>
-        <div><Zap size={16} /> Real-time analysis</div>
+        <div><Zap size={16} /> Automated triage</div>
         <div><Layers3 size={16} /> Multi-service architecture</div>
         <div><ShieldCheck size={16} /> Email verified</div>
       </section>
@@ -170,15 +170,15 @@ export default function Landing({ onGetStarted, onDemo }) {
         </div>
         <div className="workflow-steps">
           <div><span>01</span><h3>Capture</h3><p>A customer submits product feedback through the secure workspace.</p></div>
-          <div><span>02</span><h3>Enrich</h3><p>The language model structures sentiment, severity, topics, and response guidance.</p></div>
-          <div><span>03</span><h3>Act</h3><p>Teams investigate product trends and respond with the full context in view.</p></div>
+          <div><span>02</span><h3>Enrich</h3><p>AI extracts complaint features and source evidence. Business rules decide which issues need attention.</p></div>
+          <div><span>03</span><h3>Resolve</h3><p>Support teams manage prioritized tickets, response deadlines and resolution history.</p></div>
         </div>
       </section>
 
       <section className="security-section" id="security">
         <div className="security-badge"><ShieldCheck size={28} /></div>
         <div><span className="section-kicker">TRUST BY DESIGN</span><h2>Useful intelligence starts with responsible access.</h2></div>
-        <p>BCrypt password protection, signed sessions, role-based authorization, and expiring single-use email verification links are part of the architecture—not an afterthought.</p>
+        <p>Verified accounts, role-based access, isolated demos and rate limits protect the workspace. Complaint decisions follow validated AI features and independent business rules.</p>
         <button className="landing-secondary" onClick={onGetStarted}>Create verified account <ArrowRight size={16} /></button>
       </section>
 

@@ -1,5 +1,5 @@
 # Stage 1: Build the React application
-FROM node:20-alpine AS build
+FROM node:22-alpine AS build
 WORKDIR /app
 
 # Install deps separately for Docker layer cache efficiency
@@ -8,6 +8,7 @@ RUN npm ci --silent
 
 # Build production bundle
 COPY . .
+ARG VITE_BACKEND_URL=http://localhost:8080
 RUN npm run build
 
 # Stage 2: Serve with Nginx (tiny alpine image)

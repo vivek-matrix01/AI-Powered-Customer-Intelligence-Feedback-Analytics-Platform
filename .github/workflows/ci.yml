@@ -1,0 +1,44 @@
+name: Build and security checks
+on:
+  push:
+  pull_request:
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - run: mvn -B -Dtest=ComplaintRulesTest,RateLimitFilterTest,TicketServiceTest test
+        working-directory: Backend/project
+  ai-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirement.txt
+        working-directory: AiCustomerAssitant
+      - run: python -m unittest test_classifier
+        working-directory: AiCustomerAssitant
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: FrontEnd/package-lock.json
+      - run: npm ci
+        working-directory: FrontEnd
+      - run: npm run lint && npm run build -- --mode vercel
+        working-directory: FrontEnd
+        env:
+          VITE_BACKEND_URL: https://api.example.com
+      - run: npm audit --omit=dev --audit-level=high
+        working-directory: FrontEnd
