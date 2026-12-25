@@ -1,23 +1,9 @@
 import { useState, useMemo } from 'react';
+import { getToken } from './lib/session';
 import {
   PieChart, Pie, Cell, Tooltip as RechartsTooltip, Legend,
   BarChart, Bar, XAxis, YAxis, ResponsiveContainer, CartesianGrid,
 } from 'recharts';
-
-/**
- * Dashboard.jsx — Analytics Command Centre
- *
- * WHY IT WAS CHANGED:
- *  - Old: plain horizontal Paper scroll of 4 basic charts; no KPIs, no insight text,
- *         plain colours, no responsive layout, no CSV export.
- *  - New:
- *    • 4 KPI metric cards at top (Total, Positive %, High Severity, Top Category).
- *    • 2-column grid of chart panels with glass cards.
- *    • Gradient filled bars/pies with custom dark tooltip.
- *    • CSV export button.
- *    • Insight text below each chart: one sentence auto-generated from data.
- *    • Empty / loading states handled with styled placeholders.
- */
 
 /* ─── colour palette ─── */
 const SENTIMENT_COLORS  = { positive:'#10b981', negative:'#f43f5e', neutral:'#94a3b8' };
@@ -90,8 +76,8 @@ const ChartPanel = ({ title, insight, children }) => (
 );
 
 /* ─── Main Component ─── */
-export default function Dashboard({ BACKEND_URL }) {
-  const [productId, setProductId] = useState('');
+export default function Dashboard({ BACKEND_URL, demo }) {
+  const [productId, setProductId] = useState(demo ? '101' : '');
   const [data, setData]           = useState(null);
   const [loading, setLoading]     = useState(false);
   const [searched, setSearched]   = useState(false);
@@ -101,7 +87,9 @@ export default function Dashboard({ BACKEND_URL }) {
     setLoading(true);
     setSearched(true);
     try {
-      const res  = await fetch(`${BACKEND_URL}/analytics/${productId.trim()}`);
+      const res = await fetch(`${BACKEND_URL}/analytics/${productId.trim()}`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+      });
       if (!res.ok) throw new Error();
       const text = await res.text();
       setData(text ? JSON.parse(text) : {});
@@ -149,7 +137,12 @@ export default function Dashboard({ BACKEND_URL }) {
       ...categories.map(i=> ['Category',  i.name, i.value]),
       ...keywords.map(i  => ['Keyword',   i.name, i.value]),
     ];
-    const csv  = rows.map(r => r.join(',')).join('\n');
+    const cell = (value) => {
+      let text = String(value ?? '');
+      if (typeof value === 'string' && /^[\\s]*[=+@-]/.test(text)) text = "'" + text;
+      return '"' + text.replaceAll('"', '""') + '"';
+    };
+    const csv = rows.map(row => row.map(cell).join(',')).join('\n');
     const blob = new Blob([csv], { type:'text/csv' });
     const url  = URL.createObjectURL(blob);
     const a    = document.createElement('a'); a.href = url;

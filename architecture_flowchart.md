@@ -1,146 +1,78 @@
-# Mini-Project: Advanced Intelligence Engine Architecture & Flowchart
+# Nexus Voice architecture
 
-## 1. High-Level Architecture Overview
-The project is built on a modern microservices architecture consisting of three main components:
-1. **Frontend (React)**: Handles the UI, Chat interactions, and Analytics dashboard. Runs on `http://localhost:5173`.
-2. **Main Backend API (Spring Boot/Java)**: Handles Authentication, Database transactions (PostgreSQL/MySQL), and serves as an API Gateway for the frontend. Runs on `http://localhost:8080`.
-3. **AI LLM Microservice (FastAPI/Python)**: Uses Langchain and Ollama (`mistral` model) to perform NLP analysis on textual reviews. Runs on `http://localhost:8000`.
+Nexus Voice converts feedback into verified complaint features and product analytics. A deterministic Java policy creates support tickets when action is justified.
 
----
-
-## 2. Endpoints Reference
-
-### **Backend API (Spring Boot - Port 8080)**
-* **POST /auth/login**
-  * **Controller:** `AuthController.java`
-  * **Payload:** `{ "email": "...", "password": "..." }`
-  * **Description:** Authenticates user and returns an Authorization Token.
-* **POST /user/register**
-  * **Controller:** `UserController.java`
-  * **Description:** Registers a new user.
-* **GET /user/{id}**
-  * **Controller:** `UserController.java`
-  * **Description:** Fetches user details by ID.
-* **POST /reviews**
-  * **Controller:** `ReviewController.java`
-  * **Payload:** `{ "productId": 123, "reviewText": "..." }`
-  * **Headers:** `Authorization: Bearer <token>`
-  * **Description:** Secures the entry point for review submission. Forwards the review text to the AI Microservice for NLP analysis, then saves all results to the database.
-* **GET /analytics/{productId}**
-  * **Controller:** `AnalyticsController.java`
-  * **Description:** Aggregates and returns analytical data (sentiment counts, severity counts, top categories, top keywords) for a given product ID.
-
-### **AI Microservice (FastAPI - Port 8000)**
-* **POST /analyze**
-  * **File:** `app.py`
-  * **Payload:** `{ "review": "text to analyze" }`
-  * **Description:** Invokes Langchain's Ollama model to analyze sentiment, categorize the complaint, calculate severity, extract keywords, and generate a 1-line summary. Returns formatted JSON.
-
----
-
-## 3. Workflows (Textual Flowcharts)
-
-### **Workflow A: User Authentication (Login)**
-```text
-[ React Frontend: Auth.jsx ]
-         |
-         | (1) User enters email/password & clicks 'Sign In'
-         v
-[ Spring Boot: AuthController ] --- POST http://localhost:8080/auth/login
-         |
-         | (2) Validates credentials against Database
-         | (3) Generates Token
-         v
-[ React Frontend: Auth.jsx ]
-         |
-         | (4) Saves token in localStorage
-         v
-[ State App.jsx ] ---> Updates Active User -> Re-renders App Dashboard/Chat
+```mermaid
+flowchart LR
+    U[Browser] --> N[Nginx + React]
+    N -->|JSON + JWT| B[Spring Boot]
+    B --> D[(PostgreSQL)]
+    D --> W[Review worker]
+    W --> G[Instruction screening + PII redaction]
+    G --> A[FastAPI classifier]
+    A --> L[Groq / Gemini / Ollama]
+    A --> V[Schema + evidence validation]
+    V --> R[Java business rules]
+    R --> D
+    R --> T[Support tickets + audit events]
+    T --> M[Gmail notifications]
 ```
 
-### **Workflow B: Review Submission & AI Processing**
-```text
-[ React Frontend: App.jsx (Chat Tab)] 
-         |
-         | (1) User types review & Product ID -> clicks Send
-         | (2) POST http://localhost:8080/reviews (Includes Auth Token)
-         v
-[ Spring Boot: ReviewController / ReviewService ]
-         |
-         | (3) Verifies Auth Token & Extracts User
-         | (4) Constructs internal HTTP POST request
-         |
-         +-------------------------------------------------------------+
-         |                                                             |
-         | (5) POST http://localhost:8000/analyze                      |
-         v                                                             v
-[ FastAPI: app.py (/analyze) ]                                         |
-         |                                                             |
-         | (6) Injects review into PROMPT                              |
-         | (7) Calls Local LLM -> ChatOllama(model="mistral")          |
-         | (8) Parses LLM text response into standard JSON             |
-         |       (Sentiment, Categories, Severity, Keywords, Summary)  |
-         |                                                             |
-         | (9) Returns structured JSON                                 |
-         |                                                             |
-         +-----------------------------+-------------------------------+
-                                       |
-                                       v
-[ Spring Boot: ReviewService ] (Receives JSON)
-         |
-         | (10) Maps JSON to `Review` Java Entity
-         | (11) Saves `Review` to Database (review table)
-         | (12) Loops via parsed categories -> Saves mapped entities (review_category table)
-         | (13) Loops via parsed keywords -> Saves mapped entities (review_keyword table)
-         | (14) Returns completely saved Object back to Frontend
-         v
-[ React Frontend: App.jsx ]
-         |
-         | (15) Appends AI generated 'Summary' message in the Chat UI
-         | (16) Triggers "Thank you" Success Snackbar
+## Review submission and triage
+
+`POST /reviews` persists a pending review and returns HTTP 202. A scheduled worker claims pending rows using a database lock and a recoverable lease. The model call runs outside the database transaction. The worker validates fixed feature names, exact states and evidence copied from redacted customer text. Completion persists the analysis and any ticket together.
+
+The classifier supplies sentiment and seven features. Each feature is present, absent or unknown. It has no tools or authority to perform transactions.
+
+| Condition | Deterministic action |
+| --- | --- |
+| Safety signal | P1, urgent human review |
+| Product damage and refund request | P1 |
+| Damage, refund, delivery or support issue | P2 |
+| Packaging or pricing issue | P3 |
+| Suspicious instruction or ambiguous critical feature | Manual review (P2, or P1 for a safety signal) |
+| No actionable feature | Analytics only |
+
+Failed model calls retry up to three times. Persistent failures create a human-review ticket and are excluded from sentiment counts. The browser polls review history while processing is pending.
+
+A ticket follows OPEN → ASSIGNED → IN_PROGRESS → RESOLVED → CLOSED. Each transition creates a ticket event. First response targets default to 60, 240 and 1440 minutes by priority. A scheduled job records an escalation if an OPEN ticket misses its deadline. Real verified customers receive a simple Gmail notification following committed ticket creation and status changes; demo users receive none. Escalation is visible in the support dashboard and audit history. The application does not execute refunds or replacements.
+
+## Access boundaries
+
+- Spring Security authenticates JWTs and enforces role permissions. Tickets and reviews are additionally scoped by owner; administrators can manage real tickets, and demo visitors can manage only their own.
+- Each demo session creates a random technical principal and seed data for product 101. Demo analytics and assistant context are scoped to that principal. Old shared demo tokens are rejected.
+- Login, registration, demo creation, reviews and assistant calls have single-instance token buckets. Demo AI consumption is also limited per source address.
+- The browser's assistant request contains a question and product ID. Spring Boot fetches authorized PostgreSQL aggregates before forwarding; arbitrary client-provided analytics are not trusted.
+- Common email, phone and payment-like numbers are redacted before LLM requests. Suspicious instruction patterns are routed for human review. Strict model-output validation, evidence checks and backend policy enforce decision boundaries. Pattern screening and evidence matching alone cannot guarantee protection against adversarial inputs or inaccurate classifications.
+- Passwords use BCrypt; verification links have random tokens, hashed storage, expiry and one-time consumption.
+- The Python service stays on the Compose network locally and is a private Render service in production. Production requests from Java also carry a shared server-only token. Browser-to-Java traffic uses HTTPS.
+
+## API flow
+
+```mermaid
+sequenceDiagram
+    participant UI as React
+    participant API as Spring Boot
+    participant DB as PostgreSQL
+    participant AI as FastAPI
+    UI->>API: POST /reviews
+    API->>DB: Store PENDING
+    API-->>UI: 202 Accepted
+    API->>DB: Claim job with processing lease
+    API->>AI: Redacted complaint
+    AI-->>API: Structured features and evidence
+    API->>DB: Atomic result + optional ticket + audit event
+    UI->>API: GET /reviews/user
+    API-->>UI: Completed result and ticket reference
+    UI->>API: GET /tickets
+    UI->>API: POST /tickets/{id}/transition
+    API->>DB: Validate transition and update audit trail
 ```
 
-### **Workflow C: Viewing Analytics Dashboard**
-```text
-[ React Frontend: Dashboard.jsx ]
-         |
-         | (1) User enters Product ID & clicks 'Search'
-         | (2) GET http://localhost:8080/analytics/{productId}
-         v
-[ Spring Boot: AnalyticsController ]
-         |
-         | (3) Executes native SQL GroupBy Queries via JdbcTemplate:
-         |      - Count(*) Group by Sentiment
-         |      - Count(*) Group by Severity
-         |      - Count(*) Group by category_name (JOIN queries)
-         |      - Count(*) Group by keyword (JOIN Queries + Limit 10)
-         |
-         | (4) Returns Map<String, Object> containing nested Arrays
-         v
-[ React Frontend: Dashboard.jsx ]
-         |
-         | (5) State receives JSON data
-         | (6) Data parsed through `convert()` & `getInsight()` methods
-         | (7) Renders Recharts (PieCharts & BarCharts) on the DOM
-```
+## Production evolution
 
----
-
-## 4. Database Interaction Flow 
-```text
-[ Review Submission ]
-   |
-   +---> INSERT INTO review (product_id, review_text, sentiment, severity, summary, user_id)
-   |
-   +---> INSERT INTO review_category (review_id, category_name)
-   |
-   +---> INSERT INTO review_keyword (review_id, keyword)
-
-[ Dashboard Analytics ]
-   |
-   +---> SELECT count(*) FROM review WHERE product_id = X GROUP BY sentiment
-   |
-   +---> SELECT count(*) FROM review_category JOIN review ... GROUP BY category_name
-   |
-   +---> SELECT count(*) FROM review_keyword JOIN review ... GROUP BY keyword
-```
+- Production uses Flyway with schema validation. Add an explicit legacy-database migration before reusing a Hibernate-managed database, and add data-retention cleanup for expired demo principals.
+- Distribute rate limits via Redis before horizontally scaling the Java service; add durable notification retries and a separate worker pool as volume grows.
+- Use HTTP-only authentication cookies with CSRF protection, refresh rotation and revocation.
+- Expand adversarial evaluation, source evidence checks, dependency scanning and end-to-end security coverage; monitor queue delay, model failures, SLA breaches and notification delivery.
+- Add organization and product ownership for multi-tenant deployment.

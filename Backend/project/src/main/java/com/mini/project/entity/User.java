@@ -1,5 +1,6 @@
 package com.mini.project.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -16,7 +17,14 @@ public class User {
     private Long id;
 
     private String name;
+    @Column(nullable = false, unique = true)
     private String email;
+
+    @JsonIgnore
     private String password;
+
     private String role;
+
+    @Column(nullable = false)
+    private boolean emailVerified;
 }

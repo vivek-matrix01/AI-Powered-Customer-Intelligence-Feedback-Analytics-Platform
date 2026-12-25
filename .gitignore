@@ -1,7 +1,10 @@
 # ── Secrets (NEVER commit these) ──────────────────────────────
 .env
+.env.*
 *.env.local
 *.env.production
+!.env.example
+!.env.*.example
 
 # ── Build outputs ──────────────────────────────────────────────
 FrontEnd/dist/

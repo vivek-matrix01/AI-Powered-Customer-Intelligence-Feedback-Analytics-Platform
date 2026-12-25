@@ -6,24 +6,22 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import lombok.RequiredArgsConstructor;
 
 import java.io.IOException;
 import java.util.List;
 
 @Component
+@RequiredArgsConstructor
 public class JwtFilter extends OncePerRequestFilter {
 
-    @Autowired
-    private JwtComponent jwtUtil;
-
-    @Autowired
-    private UserRepository userRepository;
+    private final JwtComponent jwtUtil;
+    private final UserRepository userRepository;
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
@@ -40,22 +38,26 @@ public class JwtFilter extends OncePerRequestFilter {
         String authHeader = request.getHeader("Authorization");
 
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
-            String token = authHeader.substring(7);
-            String email = jwtUtil.extractEmail(token);
+            try {
+                String token = authHeader.substring(7);
+                if (!jwtUtil.isTokenExpired(token)) {
+                    String email = jwtUtil.extractEmail(token);
+                    User user = userRepository.findByEmailIgnoreCase(email).orElse(null);
 
-            User user = userRepository.findByEmail(email).orElse(null);
-
-            if (user != null) {
-
-                String role = (user.getRole() != null && !user.getRole().isBlank()) ? user.getRole() : "USER";
-                UsernamePasswordAuthenticationToken auth =
-                        new UsernamePasswordAuthenticationToken(
-                                user,
-                                null,
-                                List.of(new SimpleGrantedAuthority("ROLE_" + role.toUpperCase()), new SimpleGrantedAuthority(role.toUpperCase()))
-                        );
-
-                SecurityContextHolder.getContext().setAuthentication(auth);
+                    if (user != null && user.isEmailVerified()
+                            && !"demo@nexus.local".equalsIgnoreCase(user.getEmail())) {
+                        String role = (user.getRole() != null && !user.getRole().isBlank()) ? user.getRole() : "USER";
+                        UsernamePasswordAuthenticationToken auth =
+                                new UsernamePasswordAuthenticationToken(
+                                        user,
+                                        null,
+                                        List.of(new SimpleGrantedAuthority("ROLE_" + role.toUpperCase()))
+                                );
+                        SecurityContextHolder.getContext().setAuthentication(auth);
+                    }
+                }
+            } catch (RuntimeException ignored) {
+                SecurityContextHolder.clearContext();
             }
         }
 

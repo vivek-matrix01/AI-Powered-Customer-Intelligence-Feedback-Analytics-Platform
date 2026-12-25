@@ -1,24 +1,38 @@
 package com.mini.project.service;
 
+import com.mini.project.dto.RegistrationRequest;
 import com.mini.project.entity.User;
 import com.mini.project.repository.UserRepository;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import lombok.RequiredArgsConstructor;
 
 @Service
+@RequiredArgsConstructor
 public class UserService {
 
-    @Autowired
-    private UserRepository userRepository;
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final EmailVerificationService emailVerificationService;
 
-    public User register(User user) {
-        if (user.getRole() == null) {
-            user.setRole("USER");
+    @Transactional
+    public void register(RegistrationRequest request) {
+        String email = request.email().trim().toLowerCase();
+        if (email.endsWith("@nexus.local")) {
+            throw new IllegalArgumentException("This email domain is reserved");
         }
-        return userRepository.save(user);
-    }
+        if (userRepository.findByEmailIgnoreCase(email).isPresent()) {
+            throw new IllegalArgumentException("An account with this email already exists");
+        }
 
-    public User getUser(Long id) {
-        return userRepository.findById(id).orElse(null);
+        User user = new User();
+        user.setName(request.name().trim());
+        user.setEmail(email);
+        user.setPassword(passwordEncoder.encode(request.password()));
+        user.setRole("USER");
+        user.setEmailVerified(false);
+        userRepository.save(user);
+        emailVerificationService.issueVerification(user);
     }
 }
